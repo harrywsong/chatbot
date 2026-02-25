@@ -3,7 +3,7 @@ import { Send } from 'lucide-react';
 import { useUser } from '../contexts/UserContext';
 import { useConversation } from '../contexts/ConversationContext';
 import type { Message } from '../lib/api';
-import { raspberryPiAPI } from '../lib/api';
+import { raspberryPiAPI, ollamaAPI, type OllamaMessage } from '../lib/api';
 import { generateUUID } from '../lib/uuid';
 import { Input } from './ui/Input';
 import { Button } from './ui/Button';
@@ -38,34 +38,149 @@ export function ChatInterface() {
     setIsSubmitting(true);
 
     try {
-      const queryRequest = {
+      // Step 1: Retrieve context from Pi (RAG retrieval)
+      console.log('Retrieving context from Pi...');
+      const retrieveResponse = await raspberryPiAPI.retrieveContext({
         query: userMessage.content,
         user_id: session.user_id,
-        conversation_id: currentConversation.id,
-      };
-      
-      console.log('Submitting query request:', queryRequest);
-      
-      const response = await raspberryPiAPI.submitQuery(queryRequest);
+        top_k: 20, // Increased for better coverage of multiple documents
+      });
+
+      // Group chunks by document to avoid duplicates
+      const documentMap = new Map<string, {
+        filename: string;
+        chunks: typeof retrieveResponse.chunks;
+      }>();
+
+      retrieveResponse.chunks.forEach(chunk => {
+        const docId = chunk.document_id;
+        if (!documentMap.has(docId)) {
+          documentMap.set(docId, {
+            filename: chunk.document_filename || 'Unknown',
+            chunks: []
+          });
+        }
+        documentMap.get(docId)!.chunks.push(chunk);
+      });
+
+      console.log(`Retrieved ${documentMap.size} unique documents with ${retrieveResponse.chunks.length} total chunks`);
+      console.log('Document filenames:', Array.from(documentMap.values()).map(d => d.filename));
+
+      // Limit to top documents by average similarity score to avoid overwhelming the LLM
+      const documentsWithScores = Array.from(documentMap.entries()).map(([docId, doc]) => {
+        const avgScore = doc.chunks.reduce((sum, c) => sum + c.similarity_score, 0) / doc.chunks.length;
+        return { docId, doc, avgScore };
+      });
+
+      // Sort by average similarity and take top 4 documents (reduced to avoid overwhelming small models)
+      const topDocuments = documentsWithScores
+        .sort((a, b) => b.avgScore - a.avgScore)
+        .slice(0, 4);
+
+      console.log(`Using top ${topDocuments.length} documents by relevance`);
+
+      // Build context with top documents
+      const contextText = topDocuments
+        .map(({ doc }, idx) => {
+          const combinedText = doc.chunks
+            .sort((a, b) => a.chunk_index - b.chunk_index)
+            .map(c => c.text_content)
+            .join('\n');
+          return `[Document ${idx + 1}: ${doc.filename}]\n${combinedText}`;
+        })
+        .join('\n\n---\n\n');
+
+      // Get conversation history for context
+      const conversationHistory: OllamaMessage[] = messages
+        .slice(-6) // Last 3 exchanges (6 messages)
+        .map(msg => ({
+          role: msg.role as 'user' | 'assistant',
+          content: msg.content,
+        }));
+
+      // Detect query language (simple heuristic)
+      const hasKorean = /[\u3131-\uD79D]/.test(userMessage.content);
+      const queryLanguage = hasKorean ? 'Korean' : 'English';
+
+      // Get current date for context
+      const currentDate = new Date();
+      const currentYear = currentDate.getFullYear();
+      const currentMonth = currentDate.toLocaleString('en-US', { month: 'long' });
+
+      // Build Ollama messages with system prompt
+      const ollamaMessages: OllamaMessage[] = [
+        {
+          role: 'system',
+          content: `You are a helpful assistant that answers questions based on the documents provided below. Answer in ${queryLanguage}.
+
+Current date: ${currentMonth} ${currentDate.getDate()}, ${currentYear}
+
+Documents:
+${contextText}`,
+        },
+        ...conversationHistory,
+        {
+          role: 'user',
+          content: userMessage.content,
+        },
+      ];
+
+      // Step 2: Generate response using local Ollama
+      console.log('Generating response with local Ollama...');
+      const answer = await ollamaAPI.generate(ollamaMessages);
+
+      // Check for empty response
+      if (!answer || answer.trim().length === 0) {
+        throw new Error('LLM returned empty response. Try asking a simpler question or check if Ollama is working properly.');
+      }
+
+      // Extract unique source document IDs
+      const sourceIds = [...new Set(retrieveResponse.chunks.map(c => c.document_id))];
 
       const assistantMessage: Message = {
         id: generateUUID(),
         conversation_id: currentConversation.id,
         role: 'assistant',
-        content: response.response.answer,
-        timestamp: response.timestamp,
-        sources: response.response.sources.map(s => s.id),
+        content: answer,
+        timestamp: new Date().toISOString(),
+        sources: sourceIds.length > 0 ? sourceIds : null,
       };
 
       addMessage(assistantMessage);
+
+      // Step 3: Save messages to Pi backend
+      console.log('Saving conversation to Pi...');
+      await raspberryPiAPI.saveMessage(
+        currentConversation.id,
+        session.user_id,
+        'user',
+        userMessage.content
+      );
+      await raspberryPiAPI.saveMessage(
+        currentConversation.id,
+        session.user_id,
+        'assistant',
+        answer,
+        sourceIds
+      );
+
     } catch (error) {
-      console.error('Failed to submit query:', error);
+      console.error('Failed to process query:', error);
+      
+      let errorContent = 'Sorry, I encountered an error processing your request.';
+      if (error instanceof Error) {
+        if (error.message.includes('Ollama')) {
+          errorContent += ' Make sure Ollama is running locally on your machine.';
+        } else {
+          errorContent += ' Please try again.';
+        }
+      }
       
       const errorMessage: Message = {
         id: generateUUID(),
         conversation_id: currentConversation.id,
         role: 'assistant',
-        content: 'Sorry, I encountered an error processing your request. Please try again.',
+        content: errorContent,
         timestamp: new Date().toISOString(),
         sources: null,
       };
