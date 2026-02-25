@@ -1,0 +1,67 @@
+version: '3.8'
+
+services:
+  # PostgreSQL + pgvector for the Processing Server
+  postgres-processing:
+    image: ankane/pgvector:latest
+    container_name: chatbot-postgres-processing
+    environment:
+      POSTGRES_DB: chatbot_processing
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres_dev_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-processing-data:/var/lib/postgresql/data
+    networks:
+      - chatbot-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Processing Server — document ingestion, chunking, embeddings, sync to Pi
+  processing-server:
+    build:
+      context: ./processing_server
+      dockerfile: Dockerfile
+    container_name: chatbot-processing-server
+    environment:
+      PROCESSING_SERVER: "true"
+      DB_HOST: postgres-processing
+      DB_PORT: 5432
+      DB_NAME: chatbot_processing
+      DB_USER: postgres
+      DB_PASSWORD: postgres_dev_password
+      OLLAMA_HOST: http://host.docker.internal:11434
+      OLLAMA_EMBEDDING_MODEL: bge-m3
+      OLLAMA_VISION_MODEL: qwen2.5vl:7b
+      PI_API_URL: http://192.168.1.139:9001
+      API_HOST: 0.0.0.0
+      API_PORT: 8000
+      LOG_LEVEL: INFO
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./processing_server:/app
+      - ./testfiles:/app/testfiles
+      - C:/Users/harry/OneDrive/Desktop/mom:/app/mom
+    networks:
+      - chatbot-network
+    depends_on:
+      postgres-processing:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+
+networks:
+  chatbot-network:
+    driver: bridge
+
+volumes:
+  postgres-processing-data:

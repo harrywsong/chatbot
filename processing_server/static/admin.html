@@ -1,0 +1,741 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Processing Server</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* ── tokens ─────────────────────────────────────────────────────────────── */
+:root {
+  --bg:        #0A0A0A;
+  --fg:        #FAFAFA;
+  --muted:     #1A1A1A;
+  --muted-fg:  #737373;
+  --accent:    #FF3D00;
+  --border:    #262626;
+  --input:     #1A1A1A;
+  --card:      #0F0F0F;
+}
+
+/* ── reset ──────────────────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html { font-size: 16px; }
+
+body {
+  font-family: "Inter Tight", "Inter", system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--fg);
+  min-height: 100vh;
+  letter-spacing: -0.01em;
+  line-height: 1.6;
+  /* grain texture */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)' opacity='0.015'/%3E%3C/svg%3E");
+}
+
+/* ── layout ─────────────────────────────────────────────────────────────── */
+.container {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+header {
+  border-bottom: 1px solid var(--border);
+  padding: 2rem 0 1.5rem;
+}
+
+.header-inner {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+h1 {
+  font-size: 2.5rem;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  color: var(--fg);
+}
+
+.health-badge {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.75rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted-fg);
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--border);
+  cursor: pointer;
+  transition: border-color 150ms, color 150ms;
+}
+.health-badge:hover { border-color: var(--fg); color: var(--fg); }
+.health-badge.ok  { border-color: #22543d; color: #68d391; }
+.health-badge.err { border-color: #742a2a; color: #fc8181; }
+
+section {
+  border-bottom: 1px solid var(--border);
+  padding: 3rem 0;
+}
+
+.section-label {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--muted-fg);
+  margin-bottom: 2rem;
+}
+
+.section-label .num {
+  color: var(--accent);
+  margin-right: 0.5rem;
+}
+
+/* two-column layout for sections */
+.section-body {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  gap: 3rem;
+  align-items: start;
+}
+
+@media (max-width: 768px) {
+  .section-body { grid-template-columns: 1fr; gap: 2rem; }
+}
+
+.section-title {
+  font-size: 2rem;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+  color: var(--fg);
+}
+
+.section-desc {
+  font-size: 0.875rem;
+  color: var(--muted-fg);
+  line-height: 1.6;
+  margin-top: 0.75rem;
+}
+
+/* ── form elements ───────────────────────────────────────────────────────── */
+.fields { display: flex; flex-direction: column; gap: 1.25rem; }
+
+.field label {
+  display: block;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.7rem;
+  font-weight: 500;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--muted-fg);
+  margin-bottom: 0.4rem;
+}
+
+select, input[type="text"] {
+  width: 100%;
+  background: var(--input);
+  border: 1px solid var(--border);
+  border-radius: 0;
+  color: var(--fg);
+  padding: 0.75rem 1rem;
+  font-family: "Inter Tight", system-ui, sans-serif;
+  font-size: 0.9rem;
+  outline: none;
+  transition: border-color 150ms;
+  -webkit-appearance: none;
+}
+select:focus, input:focus { border-color: var(--accent); }
+
+select { cursor: pointer; }
+select option { background: #1a1a1a; }
+
+.file-input-wrapper {
+  position: relative;
+  background: var(--input);
+  border: 1px solid var(--border);
+  transition: border-color 150ms;
+  cursor: pointer;
+}
+.file-input-wrapper:focus-within { border-color: var(--accent); }
+
+input[type="file"] {
+  width: 100%;
+  background: transparent;
+  border: none;
+  color: var(--muted-fg);
+  padding: 0.75rem 1rem;
+  font-size: 0.875rem;
+  cursor: pointer;
+  outline: none;
+}
+input[type="file"]::file-selector-button {
+  background: var(--muted);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 0;
+  padding: 0.3rem 0.75rem;
+  margin-right: 1rem;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 150ms;
+}
+input[type="file"]::file-selector-button:hover { background: var(--border); }
+
+/* ── buttons ─────────────────────────────────────────────────────────────── */
+.btn-row { display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; margin-top: 0.5rem; }
+
+/* primary — text with animated underline */
+.btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: none;
+  border: none;
+  color: var(--accent);
+  font-family: "Inter Tight", system-ui, sans-serif;
+  font-size: 0.875rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 0.5rem 0;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 150ms;
+  overflow: hidden;
+}
+.btn::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 2px;
+  background: var(--accent);
+  transform: scaleX(1);
+  transform-origin: left;
+  transition: transform 150ms cubic-bezier(0.25, 0, 0, 1);
+}
+.btn:hover::after { transform: scaleX(1.08); }
+.btn:active { transform: translateY(1px); }
+.btn:disabled { color: var(--muted-fg); pointer-events: none; }
+.btn:disabled::after { background: var(--muted-fg); }
+
+/* secondary — outlined with inversion */
+.btn-outline {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: none;
+  border: 1px solid var(--fg);
+  color: var(--fg);
+  font-family: "Inter Tight", system-ui, sans-serif;
+  font-size: 0.875rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 0.5rem 1.25rem;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 150ms, color 150ms;
+}
+.btn-outline:hover { background: var(--fg); color: var(--bg); }
+.btn-outline:active { transform: translateY(1px); }
+.btn-outline:disabled { opacity: 0.4; pointer-events: none; }
+
+/* danger variant */
+.btn-danger {
+  color: #fc8181;
+}
+.btn-danger::after { background: #fc8181; }
+.btn-danger:hover::after { transform: scaleX(1.08); }
+
+/* ── status ──────────────────────────────────────────────────────────────── */
+.status-msg {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.8rem;
+  letter-spacing: 0.02em;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  color: var(--muted-fg);
+  line-height: 1.5;
+  word-break: break-word;
+  transition: border-color 150ms, color 150ms;
+}
+.status-msg.ok  { border-color: #22543d; color: #68d391; }
+.status-msg.err { border-color: #742a2a; color: #fc8181; }
+.status-msg.info { border-color: #2b6cb0; color: #63b3ed; }
+
+/* ── log ─────────────────────────────────────────────────────────────────── */
+.log {
+  background: var(--card);
+  border: 1px solid var(--border);
+  padding: 0.75rem 1rem;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.75rem;
+  max-height: 280px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+.log-line { display: flex; gap: 0.75rem; }
+.log-line .ts  { color: var(--border); flex-shrink: 0; }
+.log-line.ok   .msg { color: #68d391; }
+.log-line.err  .msg { color: #fc8181; }
+.log-line.skip .msg { color: #f6e05e; }
+.log-line.info .msg { color: var(--muted-fg); }
+
+/* ── stats ───────────────────────────────────────────────────────────────── */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 0;
+  border: 1px solid var(--border);
+}
+.stat {
+  padding: 1.25rem 1rem;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.stat:last-child { border-right: none; }
+.stat .lbl {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.65rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--muted-fg);
+  margin-bottom: 0.4rem;
+}
+.stat .val {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 1.75rem;
+  font-weight: 500;
+  color: var(--fg);
+  line-height: 1;
+}
+.stat .val.accent { color: var(--accent); }
+</style>
+</head>
+<body>
+
+<div class="container">
+
+  <header>
+    <div class="header-inner">
+      <h1>Processing<br>Server</h1>
+      <button class="health-badge" id="health-btn">Checking…</button>
+    </div>
+  </header>
+
+  <!-- ── UPLOAD ──────────────────────────────────────────────────────────── -->
+  <section id="s-upload">
+    <div class="container" style="padding:0">
+      <div class="section-label"><span class="num">01</span>Upload Document</div>
+      <div class="section-body">
+        <div>
+          <div class="section-title">Upload &amp;<br>Process</div>
+          <p class="section-desc">Process a single PDF, image, or text file. Embeddings are generated immediately and stored to the local database.</p>
+        </div>
+        <div class="fields">
+          <div class="field">
+            <label for="upload-user">User</label>
+            <select id="upload-user">
+              <option value="1">1 — harry</option>
+              <option value="2">2 — ryan</option>
+              <option value="3">3 — mom</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="upload-file">File</label>
+            <div class="file-input-wrapper">
+              <input type="file" id="upload-file"
+                     accept=".pdf,.txt,.text,.jpg,.jpeg,.png,.gif,.webp,.bmp,.tiff">
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn" id="upload-btn">Upload &amp; Process →</button>
+          </div>
+          <div class="status-msg" id="upload-status">Select a file and click upload.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── BATCH ───────────────────────────────────────────────────────────── -->
+  <section id="s-batch">
+    <div class="container" style="padding:0">
+      <div class="section-label"><span class="num">02</span>Batch Process</div>
+      <div class="section-body">
+        <div>
+          <div class="section-title">Batch<br>Directory</div>
+          <p class="section-desc">Process all supported files in a directory. Already-processed files (by hash) are skipped automatically. Progress streams in real-time.</p>
+        </div>
+        <div class="fields">
+          <div class="field">
+            <label for="batch-user">User</label>
+            <select id="batch-user">
+              <option value="1">1 — harry</option>
+              <option value="2">2 — ryan</option>
+              <option value="3">3 — mom</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="batch-dir">Directory path (inside container)</label>
+            <input type="text" id="batch-dir" value="/app/mom" placeholder="/app/mom">
+          </div>
+          <div class="btn-row">
+            <button class="btn" id="batch-btn">Start Batch →</button>
+          </div>
+          <div class="log" id="batch-log">
+            <div class="log-line info"><span class="ts">--:--:--</span><span class="msg">Waiting…</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── SYNC ────────────────────────────────────────────────────────────── -->
+  <section id="s-sync">
+    <div class="container" style="padding:0">
+      <div class="section-label"><span class="num">03</span>Sync to Pi</div>
+      <div class="section-body">
+        <div>
+          <div class="section-title">Push to<br>Raspberry Pi</div>
+          <p class="section-desc">HTTP bulk sync of all processed documents and chunk embeddings to the Pi's ingest endpoint.</p>
+        </div>
+        <div class="fields">
+          <div class="btn-row">
+            <button class="btn" id="sync-btn">Full Sync →</button>
+            <button class="btn-outline" id="refresh-btn">Refresh Stats</button>
+          </div>
+          <div class="status-msg" id="sync-status">Click Full Sync or Refresh Stats.</div>
+          <div class="stats" id="stats-grid">
+            <div class="stat"><div class="lbl">Local Docs</div><div class="val" id="s-docs">—</div></div>
+            <div class="stat"><div class="lbl">Local Chunks</div><div class="val" id="s-chunks">—</div></div>
+            <div class="stat"><div class="lbl">Pi Docs</div><div class="val" id="s-pi-docs">—</div></div>
+            <div class="stat"><div class="lbl">Pi Chunks</div><div class="val" id="s-pi-chunks">—</div></div>
+            <div class="stat"><div class="lbl">Harry</div><div class="val" id="s-u1">—</div></div>
+            <div class="stat"><div class="lbl">Ryan</div><div class="val" id="s-u2">—</div></div>
+            <div class="stat" style="border-right:none"><div class="lbl">Mom</div><div class="val" id="s-u3">—</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── DELETE ──────────────────────────────────────────────────────────── -->
+  <section id="s-delete" style="border-bottom:none">
+    <div class="container" style="padding:0">
+      <div class="section-label"><span class="num">04</span>Delete Documents</div>
+      <div class="section-body">
+        <div>
+          <div class="section-title">Remove<br>Data</div>
+          <p class="section-desc">Permanently delete documents and all associated chunks from the local database. Filter by user and/or filename pattern.</p>
+        </div>
+        <div class="fields">
+          <div class="field">
+            <label for="del-user">User (optional)</label>
+            <select id="del-user">
+              <option value="">— any user —</option>
+              <option value="1">1 — harry</option>
+              <option value="2">2 — ryan</option>
+              <option value="3">3 — mom</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="del-pattern">Filename pattern — SQL LIKE (optional, e.g. %receipt%)</label>
+            <input type="text" id="del-pattern" placeholder="Leave blank to match any filename">
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-danger" id="del-btn">Delete Documents →</button>
+          </div>
+          <div class="status-msg" id="del-status">Set filters above and click Delete.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</div><!-- .container -->
+
+<script type="module">
+const BASE = '';
+
+function ts() {
+  return new Date().toLocaleTimeString('en-US', { hour12: false });
+}
+
+function setStatus(id, msg, cls = '') {
+  const el = document.getElementById(id);
+  el.textContent = msg;
+  el.className = `status-msg${cls ? ' ' + cls : ''}`;
+}
+
+function appendLog(logId, msg, cls = 'info') {
+  const log = document.getElementById(logId);
+  const placeholder = log.querySelector('.log-line.info');
+  if (placeholder && placeholder.querySelector('.ts').textContent === '--:--:--') {
+    placeholder.remove();
+  }
+  const line = document.createElement('div');
+  line.className = `log-line ${cls}`;
+  line.innerHTML = `<span class="ts">${ts()}</span><span class="msg">${esc(msg)}</span>`;
+  log.appendChild(line);
+  log.scrollTop = log.scrollHeight;
+}
+
+function clearLog(logId) {
+  document.getElementById(logId).innerHTML = '';
+}
+
+function esc(s) {
+  return String(s)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+}
+
+/* ── health ──────────────────────────────────────────────────────────────── */
+async function checkHealth() {
+  const btn = document.getElementById('health-btn');
+  btn.textContent = 'Checking…';
+  btn.className = 'health-badge';
+  try {
+    const res = await fetch(`${BASE}/health`);
+    if (res.ok) {
+      btn.textContent = '● Healthy';
+      btn.className = 'health-badge ok';
+    } else {
+      btn.textContent = '● Unhealthy';
+      btn.className = 'health-badge err';
+    }
+  } catch {
+    btn.textContent = '● Offline';
+    btn.className = 'health-badge err';
+  }
+}
+
+/* ── upload ──────────────────────────────────────────────────────────────── */
+async function doUpload() {
+  const user   = document.getElementById('upload-user').value;
+  const fileEl = document.getElementById('upload-file');
+  const btn    = document.getElementById('upload-btn');
+
+  if (fileEl.files.length === 0) {
+    setStatus('upload-status', 'Select a file first.', 'err');
+    return;
+  }
+
+  const file = fileEl.files[0];
+  const fd   = new FormData();
+  fd.append('file', file);
+  fd.append('user_id', user);
+
+  btn.disabled = true;
+  setStatus('upload-status', `Uploading ${file.name}…`, 'info');
+
+  try {
+    const res  = await fetch(`${BASE}/upload`, { method: 'POST', body: fd });
+    const data = await res.json();
+    if (res.ok) {
+      setStatus(
+        'upload-status',
+        `✓ ${data.filename} — ${data.chunks_created} chunks · langs: [${data.detected_languages.join(', ')}] · ${data.processing_time.toFixed(2)}s`,
+        'ok'
+      );
+      fileEl.value = '';
+    } else {
+      setStatus('upload-status', `Error ${res.status}: ${data.detail || JSON.stringify(data)}`, 'err');
+    }
+  } catch (e) {
+    setStatus('upload-status', `Request failed: ${e.message}`, 'err');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/* ── batch ───────────────────────────────────────────────────────────────── */
+function handleBatchEvent(ev) {
+  switch (ev.type) {
+    case 'start':      appendLog('batch-log', `Starting — ${ev.total_files} file(s) found`, 'info'); break;
+    case 'processing': appendLog('batch-log', `→ ${ev.filename}`, 'info'); break;
+    case 'processed':  appendLog('batch-log', `✓ ${ev.filename}  (${ev.processing_time}s)`, 'ok'); break;
+    case 'skipped':    appendLog('batch-log', `⊘ ${ev.filename} — ${ev.reason}`, 'skip'); break;
+    case 'failed':     appendLog('batch-log', `✗ ${ev.filename} — ${ev.reason}`, 'err'); break;
+    case 'complete':   appendLog('batch-log', 'Batch complete.', 'ok'); break;
+    case 'error':      appendLog('batch-log', `Error: ${ev.message}`, 'err'); break;
+  }
+}
+
+async function readSseStream(reader) {
+  const decoder = new TextDecoder();
+  let buf = '';
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    let nl;
+    while ((nl = buf.indexOf('\n\n')) !== -1) {
+      const chunk = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 2);
+      if (!chunk.startsWith('data:')) continue;
+      let ev;
+      try { ev = JSON.parse(chunk.slice(5).trim()); } catch { continue; }
+      handleBatchEvent(ev);
+    }
+  }
+}
+
+async function doBatch() {
+  const user = Number.parseInt(document.getElementById('batch-user').value, 10);
+  const dir  = document.getElementById('batch-dir').value.trim();
+  const btn  = document.getElementById('batch-btn');
+
+  if (dir === '') { appendLog('batch-log', 'Directory path required.', 'err'); return; }
+
+  clearLog('batch-log');
+  btn.disabled = true;
+
+  try {
+    const res = await fetch(`${BASE}/batch-process`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_id: user, directory_path: dir }),
+    });
+
+    if (res.ok) {
+      await readSseStream(res.body.getReader());
+    } else {
+      const data = await res.json().catch(() => ({}));
+      appendLog('batch-log', `Error ${res.status}: ${data.detail || res.statusText}`, 'err');
+    }
+  } catch (e) {
+    appendLog('batch-log', `Request failed: ${e.message}`, 'err');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/* ── sync ────────────────────────────────────────────────────────────────── */
+async function doSync() {
+  const localDocs = document.getElementById('s-docs').textContent.trim();
+  if (localDocs === '0' || localDocs === '—') {
+    setStatus('sync-status', 'Local database is empty — nothing to sync. Pi data is not modified.', 'err');
+    return;
+  }
+  const btn = document.getElementById('sync-btn');
+  btn.disabled = true;
+  setStatus('sync-status', 'Syncing…', 'info');
+
+  try {
+    const res  = await fetch(`${BASE}/sync/full`, { method: 'POST' });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      setStatus('sync-status', data.message, 'ok');
+      loadStatus();
+    } else if (res.ok) {
+      setStatus('sync-status', `Sync failed: ${data.errors.join('; ')}`, 'err');
+    } else {
+      setStatus('sync-status', `Error ${res.status}: ${data.detail || JSON.stringify(data)}`, 'err');
+    }
+  } catch (e) {
+    setStatus('sync-status', `Request failed: ${e.message}`, 'err');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function loadStatus() {
+  try {
+    const res  = await fetch(`${BASE}/sync/status`);
+    const data = await res.json();
+    if (res.ok) {
+      const src = data.source || {};
+      const pi  = data.raspberry_pi || {};
+      const by  = src.by_user || {};
+
+      const docsEl = document.getElementById('s-docs');
+      docsEl.textContent = src.documents ?? '—';
+      docsEl.className = `val${src.documents === 0 ? ' accent' : ''}`;
+      document.getElementById('s-chunks').textContent    = src.chunks          ?? '—';
+      document.getElementById('s-pi-docs').textContent   = pi.document_count   ?? '—';
+      document.getElementById('s-pi-chunks').textContent = pi.chunk_count      ?? '—';
+      document.getElementById('s-u1').textContent        = by.user_1 ?? '—';
+      document.getElementById('s-u2').textContent        = by.user_2 ?? '—';
+      document.getElementById('s-u3').textContent        = by.user_3 ?? '—';
+
+      setStatus('sync-status', `Stats refreshed — ${ts()}`, 'info');
+    } else {
+      setStatus('sync-status', `Status error: ${data.detail}`, 'err');
+    }
+  } catch (e) {
+    setStatus('sync-status', `Stats request failed: ${e.message}`, 'err');
+  }
+}
+
+/* ── delete ──────────────────────────────────────────────────────────────── */
+async function doDelete() {
+  const user    = document.getElementById('del-user').value;
+  const pattern = document.getElementById('del-pattern').value.trim();
+  const btn     = document.getElementById('del-btn');
+
+  if (user === '' && pattern === '') {
+    setStatus('del-status', 'Provide at least a user or filename pattern.', 'err');
+    return;
+  }
+
+  const label = [user ? `user ${user}` : null, pattern ? `"${pattern}"` : null]
+    .filter(Boolean).join(' + ');
+
+  if (!confirm(`Permanently delete all documents matching ${label}?\n\nThis cannot be undone.`)) return;
+
+  btn.disabled = true;
+  setStatus('del-status', 'Deleting…', 'info');
+
+  const params = new URLSearchParams();
+  if (user)    params.set('user_id', user);
+  if (pattern) params.set('filename_pattern', pattern);
+
+  try {
+    const res  = await fetch(`${BASE}/delete-documents?${params}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (res.ok) {
+      setStatus('del-status', data.message, data.documents_deleted > 0 ? 'ok' : '');
+      if (data.documents_deleted > 0) loadStatus();
+    } else {
+      setStatus('del-status', `Error ${res.status}: ${data.detail || JSON.stringify(data)}`, 'err');
+    }
+  } catch (e) {
+    setStatus('del-status', `Request failed: ${e.message}`, 'err');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/* ── wire up event listeners ─────────────────────────────────────────────── */
+document.getElementById('health-btn').addEventListener('click', checkHealth);
+document.getElementById('upload-btn').addEventListener('click', doUpload);
+document.getElementById('batch-btn').addEventListener('click', doBatch);
+document.getElementById('sync-btn').addEventListener('click', doSync);
+document.getElementById('refresh-btn').addEventListener('click', loadStatus);
+document.getElementById('del-btn').addEventListener('click', doDelete);
+
+/* ── init ────────────────────────────────────────────────────────────────── */
+await checkHealth();
+await loadStatus();
+</script>
+</body>
+</html>
