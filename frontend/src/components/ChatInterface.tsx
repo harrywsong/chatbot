@@ -115,6 +115,8 @@ export function ChatInterface() {
 
 Current date: ${currentMonth} ${currentDate.getDate()}, ${currentYear}
 
+Important: When you see 2-digit years in dates (like "22", "23", "24", "25", "26"), interpret them as 20XX (2022-2026), not 19XX. For example, "26/02/22" means February 26, 2022 or February 22, 2026 depending on the date format (DD/MM/YY or MM/DD/YY). Given the current year is ${currentYear}, recent receipts are likely from ${currentYear - 1} or ${currentYear}.
+
 Documents:
 ${contextText}`,
         },
@@ -144,6 +146,7 @@ ${contextText}`,
         content: answer,
         timestamp: new Date().toISOString(),
         sources: sourceIds.length > 0 ? sourceIds : null,
+        sourceFilenames: topDocuments.map(d => d.doc.filename), // Store filenames for display
       };
 
       addMessage(assistantMessage);
@@ -237,7 +240,9 @@ ${contextText}`,
               className="animate-fade-in"
               style={{
                 animationDelay: `${index * 80}ms`,
-                animationFillMode: 'backwards'
+                animationFillMode: 'backwards',
+                marginLeft: message.role === 'assistant' ? '0' : '2rem',
+                marginRight: message.role === 'user' ? '0' : '2rem',
               }}
             >
               <div className="mb-2 flex items-center gap-3">
@@ -264,8 +269,16 @@ ${contextText}`,
               </div>
               
               <div
-                className="text-base leading-relaxed whitespace-pre-wrap"
-                style={{ color: 'var(--color-foreground)' }}
+                className="text-base leading-relaxed whitespace-pre-wrap p-4 rounded-lg"
+                style={{ 
+                  color: 'var(--color-foreground)',
+                  backgroundColor: message.role === 'user' 
+                    ? 'rgba(var(--color-accent-rgb, 59, 130, 246), 0.05)'
+                    : 'rgba(128, 128, 128, 0.05)',
+                  border: message.role === 'user'
+                    ? '1px solid rgba(var(--color-accent-rgb, 59, 130, 246), 0.1)'
+                    : '1px solid rgba(128, 128, 128, 0.1)',
+                }}
               >
                 {message.content}
               </div>
@@ -273,12 +286,13 @@ ${contextText}`,
               {message.sources && message.sources.length > 0 && (
                 <div className="mt-3">
                   <span
-                    className="text-sm underline"
+                    className="text-sm underline cursor-help"
                     style={{ 
                       color: 'var(--color-accent)',
                       textDecorationThickness: '1px',
                       textUnderlineOffset: '3px'
                     }}
+                    title={message.sourceFilenames?.join('\n') || message.sources.join('\n')}
                   >
                     {message.sources.length} source{message.sources.length > 1 ? 's' : ''} cited
                   </span>
